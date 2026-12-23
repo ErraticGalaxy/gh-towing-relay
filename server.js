@@ -62,6 +62,22 @@ const DEFAULT_FLEET = [
   { name: 'Andrew K', mmsi: '367490790', imo: '8835126', vesselClass: 'Harbor Tug', owner: 'Bay-Houston Towing', homePort: 'Galveston', note: '' },
 ];
 
+// Specific G&H yards, slips & major terminals (checked before broad port zones)
+const DOCK_ZONES = [
+  { name: 'Galveston Pennzoil Yard', lat: 29.3135, lon: -94.8010, radiusKm: 1.0 },
+  { name: 'Pelican Island / Galveston', lat: 29.3190, lon: -94.7810, radiusKm: 2.0 },
+  { name: 'Texas City Basin', lat: 29.3735, lon: -94.8935, radiusKm: 1.8 },
+  { name: 'Barbours Cut Terminal', lat: 29.6835, lon: -94.9960, radiusKm: 2.2 },
+  { name: 'Bayport Terminal', lat: 29.6145, lon: -94.9690, radiusKm: 2.5 },
+  { name: 'Baytown / Lynchburg Fleet', lat: 29.7420, lon: -95.0800, radiusKm: 4.0 },
+  { name: 'Deer Park / Pasadena', lat: 29.7310, lon: -95.1450, radiusKm: 4.0 },
+  { name: 'Houston Turning Basin', lat: 29.7440, lon: -95.2450, radiusKm: 4.5 },
+  { name: 'Freeport Harbor / LNG', lat: 28.9400, lon: -95.3050, radiusKm: 3.5 },
+  { name: 'Corpus Christi Inner Harbor', lat: 27.8160, lon: -97.4200, radiusKm: 5.0 },
+  { name: 'Ingleside / La Quinta', lat: 27.8260, lon: -97.2350, radiusKm: 3.5 },
+  { name: 'Port of Brownsville', lat: 25.9520, lon: -97.4000, radiusKm: 3.5 },
+];
+
 const PORT_ZONES = [
   { name: 'Houston Ship Channel', lat: 29.732, lon: -95.085, radiusKm: 32 },
   { name: 'Texas City', lat: 29.373, lon: -94.892, radiusKm: 12 },
@@ -84,6 +100,19 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function detectDockZone(lat, lon) {
+  let closest = null;
+  let minDist = Infinity;
+  for (const z of DOCK_ZONES) {
+    const d = haversineKm(lat, lon, z.lat, z.lon);
+    if (d <= z.radiusKm && d < minDist) {
+      minDist = d;
+      closest = z.name;
+    }
+  }
+  return closest;
+}
+
 function detectPortZone(lat, lon) {
   let closest = null;
   let minDist = Infinity;
@@ -97,10 +126,23 @@ function detectPortZone(lat, lon) {
   return closest || 'Gulf Coast / Offshore';
 }
 
-// Persistent state (fleet notes + latest telemetry)
-let fleet = DEFAULT_FLEET.map((b) => ({ ...b }));
+// Persistent state (fleet notes, maintenance status + latest telemetry & rolling trails)
+let fleet = DEFAULT_FLEET.map((b) => ({ ...b, maintStatus: 'CLEAR', maintUpdatedMs: 0 }));
 const telemetry = new Map();
+const trails = new Map(); // mmsi -> [{ lat, lon, ts }]
 let saveTimer = null;
+
+function appendTrailPoint(mmsi, lat, lon, now) {
+  const cutoff = now - 60 * 60 * 1000; // keep last 60 minutes
+  const arr = (trails.get(mmsi) || []).filter((p) => p.ts >= cutoff);
+  const last = arr[arr.length - 1];
+  if (!last || haversineKm(last.lat, last.lon, lat, lon) >= 0.06) {
+    arr.push({ lat, lon, ts: now });
+    if (arr.length > 35) arr.splice(0, arr.length - 35);
+    trails.set(mmsi, arr);
+  }
+  return arr;
+}
 
 function loadState() {
   if (!fs.existsSync(STATE_FILE)) return;
@@ -110,6 +152,15 @@ function loadState() {
       for (const boat of fleet) {
         if (typeof saved.notes[boat.mmsi] === 'string') {
           boat.note = saved.notes[boat.mmsi];
+        }
+      }
+    }
+    if (saved.maint && typeof saved.maint === 'object') {
+      for (const boat of fleet) {
+        const m = saved.maint[boat.mmsi];
+        if (m && typeof m === 'object') {
+          boat.maintStatus = m.status || 'CLEAR';
+          boat.maintUpdatedMs = Number(m.updatedMs || 0);
         }
       }
     }
@@ -138,14 +189,18 @@ function scheduleSave() {
     try {
       const defaultMmsis = new Set(DEFAULT_FLEET.map((b) => b.mmsi));
       const notes = {};
+      const maint = {};
       const customBoats = [];
       for (const b of fleet) {
         if (b.note) notes[b.mmsi] = b.note;
+        if (b.maintStatus && b.maintStatus !== 'CLEAR') {
+          maint[b.mmsi] = { status: b.maintStatus, updatedMs: b.maintUpdatedMs || Date.now() };
+        }
         if (!defaultMmsis.has(b.mmsi)) customBoats.push(b);
       }
       const telObj = {};
       for (const [k, v] of telemetry.entries()) telObj[k] = v;
-      fs.writeFileSync(STATE_FILE, JSON.stringify({ notes, customBoats, telemetry: telObj }, null, 2));
+      fs.writeFileSync(STATE_FILE, JSON.stringify({ notes, maint, customBoats, telemetry: telObj }, null, 2));
     } catch (err) {
       console.error('Failed to save state.json:', err.message);
     }
@@ -281,6 +336,7 @@ function handleAISMessage(msg) {
   const prev = telemetry.get(mmsi);
 
   connection.lastPingMs = now;
+  const trail = appendTrailPoint(mmsi, lat, lon, now);
   telemetry.set(mmsi, {
     lat,
     lon,
@@ -291,6 +347,8 @@ function handleAISMessage(msg) {
     isStationary,
     stationarySinceMs: isStationary ? prev?.stationarySinceMs || now : null,
     portZone: detectPortZone(lat, lon),
+    dockZone: detectDockZone(lat, lon) || '',
+    trail,
     lastSeenMs: now,
     source: 'live',
     isCached: false,
@@ -364,9 +422,18 @@ const server = http.createServer(async (req, res) => {
       const boat = fleet.find((b) => b.mmsi === mmsi);
       if (!boat) return sendJson(res, 404, { error: 'Vessel not found' });
       const body = await readJson(req);
-      boat.note = String(body.note || '').trim().slice(0, 300);
+      if (body.note !== undefined) {
+        boat.note = String(body.note || '').trim().slice(0, 300);
+      }
+      if (typeof body.maintStatus === 'string') {
+        const allowed = ['CLEAR', 'NEEDS_SERVICE', 'WAITING_PARTS', 'IN_PROGRESS'];
+        if (allowed.includes(body.maintStatus)) {
+          boat.maintStatus = body.maintStatus;
+          boat.maintUpdatedMs = Date.now();
+        }
+      }
       scheduleSave();
-      return sendJson(res, 200, { ok: true, mmsi, note: boat.note });
+      return sendJson(res, 200, { ok: true, mmsi, note: boat.note, maintStatus: boat.maintStatus });
     } catch (err) {
       return sendJson(res, 400, { error: err.message });
     }
@@ -395,6 +462,7 @@ const server = http.createServer(async (req, res) => {
         const isStationary = sog < 0.5 || navCode === 5 || navCode === 1;
         const prev = telemetry.get(mmsi);
         connection.lastPingMs = now;
+        const trail = appendTrailPoint(mmsi, lat, lon, now);
         telemetry.set(mmsi, {
           lat,
           lon,
@@ -405,6 +473,8 @@ const server = http.createServer(async (req, res) => {
           isStationary,
           stationarySinceMs: isStationary ? prev?.stationarySinceMs || now : null,
           portZone: detectPortZone(lat, lon),
+          dockZone: detectDockZone(lat, lon) || '',
+          trail,
           lastSeenMs: now,
           source: 'live',
           isCached: false,
