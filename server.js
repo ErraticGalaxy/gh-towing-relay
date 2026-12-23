@@ -4,6 +4,7 @@ const path = require('path');
 
 const PORT = Number(process.env.PORT || 3000);
 const API_KEY = (process.env.OPENWATERS_API_KEY || '').trim();
+const INGEST_KEY = (process.env.INGEST_KEY || '').trim();
 const DATA_DIR = path.join(__dirname, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 
@@ -356,6 +357,52 @@ const server = http.createServer(async (req, res) => {
       boat.note = String(body.note || '').trim().slice(0, 300);
       scheduleSave();
       return sendJson(res, 200, { ok: true, mmsi, note: boat.note });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/ingest/aiscatcher') {
+    try {
+      if (INGEST_KEY && req.headers['x-ingest-key'] !== INGEST_KEY && url.searchParams.get('key') !== INGEST_KEY) {
+        return sendJson(res, 401, { error: 'Unauthorized ingest key' });
+      }
+      const body = await readJson(req);
+      const msgs = Array.isArray(body.msgs) ? body.msgs : (Array.isArray(body) ? body : [body]);
+      let accepted = 0;
+      const now = Date.now();
+      for (const m of msgs) {
+        const mmsi = String(m.mmsi || m.MMSI || '').trim();
+        if (!mmsi || !fleet.some((b) => b.mmsi === mmsi)) continue;
+        const lat = Number(m.lat ?? m.latitude);
+        const lon = Number(m.lon ?? m.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
+        const sog = Number(m.speed ?? m.sog ?? 0);
+        const cog = Math.round(Number(m.course ?? m.cog ?? 0));
+        const rawHdg = Number(m.heading ?? 511);
+        const heading = Number.isFinite(rawHdg) && rawHdg >= 0 && rawHdg <= 360 ? Math.round(rawHdg) : cog;
+        const navCode = Number(m.status ?? 15);
+        const isStationary = sog < 0.5 || navCode === 5 || navCode === 1;
+        const prev = telemetry.get(mmsi);
+        connection.lastPingMs = now;
+        telemetry.set(mmsi, {
+          lat,
+          lon,
+          sog: Math.round(sog * 10) / 10,
+          cog,
+          heading,
+          navStatus: NAV_LABELS[navCode] || (isStationary ? 'Moored / Stationary' : 'Underway'),
+          isStationary,
+          stationarySinceMs: isStationary ? prev?.stationarySinceMs || now : null,
+          portZone: detectPortZone(lat, lon),
+          lastSeenMs: now,
+          source: 'live',
+          isCached: false,
+        });
+        accepted += 1;
+      }
+      if (accepted > 0) scheduleSave();
+      return sendJson(res, 200, { ok: true, accepted });
     } catch (err) {
       return sendJson(res, 400, { error: err.message });
     }
