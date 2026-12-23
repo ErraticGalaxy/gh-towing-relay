@@ -5,8 +5,18 @@ const path = require('path');
 const PORT = Number(process.env.PORT || 3000);
 const API_KEY = (process.env.OPENWATERS_API_KEY || '').trim();
 const INGEST_KEY = (process.env.INGEST_KEY || '').trim();
+const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = path.join(__dirname, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+};
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -327,7 +337,7 @@ const server = http.createServer(async (req, res) => {
 
   const url = new URL(req.url, `http://${req.headers.host}`);
 
-  if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/api/health')) {
+  if (req.method === 'GET' && url.pathname === '/api/health') {
     return sendJson(res, 200, {
       ok: true,
       service: 'gh-towing-relay',
@@ -434,6 +444,17 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, { boat: newBoat, live: null });
     } catch (err) {
       return sendJson(res, 400, { error: err.message });
+    }
+  }
+
+  // Serve iPhone PWA static files from public/
+  if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
+    const relPath = url.pathname === '/' ? '/index.html' : url.pathname;
+    const fullPath = path.normalize(path.join(PUBLIC_DIR, relPath));
+    if (fullPath.startsWith(PUBLIC_DIR) && fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
+      const ext = path.extname(fullPath).toLowerCase();
+      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+      return fs.createReadStream(fullPath).pipe(res);
     }
   }
 

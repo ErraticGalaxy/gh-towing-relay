@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="black">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>G&amp;H Towing Fleet Tracker</title>
+
+  <!-- iPhone / iOS Full-Screen PWA -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="G&H Tracker" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="apple-touch-icon" href="/gh-logo.png" />
+  <link rel="icon" type="image/png" href="/gh-logo.png" />
+  <link rel="manifest" href="/manifest.json" />
+
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Branded Splash Screen -->
+  <div id="splash" class="splash">
+    <div class="splash-inner">
+      <div class="splash-logo-wrap">
+        <div class="splash-ring ring1"></div>
+        <div class="splash-ring ring2"></div>
+        <div class="splash-card">
+          <img src="/gh-logo.png" alt="G&H Towing Logo" />
+        </div>
+      </div>
+      <div class="splash-pill">
+        <span class="pulse-dot"></span>
+        <span>LIVE FLEET TRACKER</span>
+      </div>
+      <p class="splash-sub">Texas Gulf Coast Tugboat Tracking &amp; Maintenance</p>
+    </div>
+  </div>
+
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-box">
+        <img src="/gh-logo.png" alt="G&H Towing" />
+      </div>
+      <div class="brand-text">
+        <h1>G&amp;H Towing Fleet</h1>
+        <div class="conn-line">
+          <span id="connDot" class="conn-dot"></span>
+          <span id="connSummary">Connecting to 24/7 Relay...</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Tab Views -->
+  <main class="main-area">
+    <!-- MAP TAB -->
+    <section id="tabMap" class="tab-view active">
+      <div id="map"></div>
+
+      <div class="port-chips">
+        <button id="mooredOnlyBtn" class="chip">All Tugs</button>
+        <button class="chip port-jump" data-port="Houston">Houston</button>
+        <button class="chip port-jump" data-port="Galveston">Galveston</button>
+        <button class="chip port-jump" data-port="Texas City">Texas City</button>
+        <button class="chip port-jump" data-port="Freeport">Freeport</button>
+        <button class="chip port-jump" data-port="Corpus">Corpus</button>
+        <button class="chip port-jump" data-port="Brownsville">Brownsville</button>
+      </div>
+
+      <div class="map-fabs">
+        <button id="toggleLayerBtn" class="fab fab-pill">Street</button>
+        <button id="myLocBtn" class="fab" title="My Location">&#9678;</button>
+        <button id="fitFleetBtn" class="fab" title="Fit Fleet">&#9974;</button>
+      </div>
+    </section>
+
+    <!-- FLEET TAB -->
+    <section id="tabFleet" class="tab-view">
+      <div class="fleet-controls">
+        <input id="searchInput" type="search" placeholder="Search tug name, MMSI, or note..." autocomplete="off" />
+        <div class="fleet-filter-row">
+          <select id="portFilter">
+            <option value="All Texas Ports">All Texas Ports</option>
+            <option value="Houston Ship Channel">Houston Ship Channel</option>
+            <option value="Galveston">Galveston</option>
+            <option value="Texas City">Texas City</option>
+            <option value="Freeport">Freeport</option>
+            <option value="Corpus Christi">Corpus Christi</option>
+            <option value="Brownsville">Brownsville</option>
+            <option value="Sabine / Port Arthur">Sabine / Port Arthur</option>
+            <option value="Gulf Coast / Offshore">Gulf Coast / Offshore</option>
+          </select>
+          <span id="shownCount" class="muted">0 shown</span>
+        </div>
+        <div class="status-pills">
+          <button class="status-tab active" data-status="all">All</button>
+          <button class="status-tab" data-status="moored">Moored</button>
+          <button class="status-tab" data-status="underway">Underway</button>
+          <button class="status-tab" data-status="offline">Waiting</button>
+        </div>
+      </div>
+      <div id="fleetList" class="fleet-list"></div>
+    </section>
+
+    <!-- SETTINGS TAB -->
+    <section id="tabSettings" class="tab-view settings-view">
+      <div class="card">
+        <h3>Appearance</h3>
+        <div class="seg-row">
+          <button class="seg-btn" data-theme-set="black">Black</button>
+          <button class="seg-btn" data-theme-set="light">Light</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Map &amp; Display</h3>
+        <div class="setting-row">
+          <div>
+            <div class="setting-title">Default Home Port</div>
+            <div class="muted">Map opens centered here</div>
+          </div>
+          <select id="homePortSelect" class="compact-select">
+            <option value="All Ports">All Ports</option>
+            <option value="Houston">Houston</option>
+            <option value="Galveston">Galveston</option>
+            <option value="Texas City">Texas City</option>
+            <option value="Freeport">Freeport</option>
+            <option value="Corpus">Corpus</option>
+            <option value="Brownsville">Brownsville</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <div class="setting-title">Default Map View</div>
+          <div class="seg-row inline">
+            <button class="seg-btn" data-map-default="street">Street</button>
+            <button class="seg-btn" data-map-default="satellite">Satellite</button>
+          </div>
+        </div>
+        <label class="setting-row">
+          <div>
+            <div class="setting-title">Show Tug Names on Map</div>
+            <div class="muted">Turn off for cleaner zoomed-out view</div>
+          </div>
+          <input type="checkbox" id="showLabelsToggle" checked />
+        </label>
+      </div>
+
+      <div class="card">
+        <h3>Navigation &amp; Units</h3>
+        <div class="setting-row">
+          <div class="setting-title">Distance</div>
+          <div class="seg-row inline">
+            <button class="seg-btn" data-unit-set="mi">Miles (mi)</button>
+            <button class="seg-btn" data-unit-set="nm">Nautical (nm)</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-title">Directions App</div>
+          <div class="seg-row inline">
+            <button class="seg-btn" data-nav-set="apple">Apple Maps</button>
+            <button class="seg-btn" data-nav-set="gmaps">Google</button>
+            <button class="seg-btn" data-nav-set="waze">Waze</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Live 24/7 Relay Status</h3>
+        <p id="relayStatusDetail" class="muted">Connecting...</p>
+        <p class="muted" style="margin-top:6px;">On iPhone: tap <strong>Share → Add to Home Screen</strong> in Safari to install as a full-screen app.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bottom Navigation -->
+  <nav class="bottom-nav">
+    <button class="nav-item active" data-tab="tabMap">
+      <span class="nav-icon">&#128506;</span>
+      <span>Map</span>
+    </button>
+    <button class="nav-item" data-tab="tabFleet">
+      <span class="nav-icon">&#128674;</span>
+      <span id="navFleetLabel">Fleet</span>
+    </button>
+    <button class="nav-item" data-tab="tabSettings">
+      <span class="nav-icon">&#9881;</span>
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <!-- Vessel Detail Bottom Sheet -->
+  <div id="sheetBackdrop" class="sheet-backdrop hidden">
+    <div class="sheet">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div>
+          <h2 id="sheetName">Tug Name</h2>
+          <div id="sheetMeta" class="muted">Class • MMSI</div>
+        </div>
+        <div class="sheet-header-btns">
+          <button id="sheetPinBtn" class="icon-btn" title="Pin tug">&#9734;</button>
+          <button id="sheetCloseBtn" class="icon-btn" title="Close">&times;</button>
+        </div>
+      </div>
+
+      <div id="sheetStatus" class="sheet-status"></div>
+
+      <div class="sheet-grid">
+        <div><span class="lbl">Port / Area</span><strong id="sheetPort">—</strong></div>
+        <div><span class="lbl">Speed / Heading</span><strong id="sheetSpeed">—</strong></div>
+        <div><span class="lbl">Coordinates</span><strong id="sheetCoords" class="mono">—</strong></div>
+        <div><span class="lbl">Last AIS Ping</span><strong id="sheetPing">—</strong></div>
+      </div>
+
+      <div class="sheet-actions">
+        <a id="sheetDirBtn" class="btn btn-primary" href="#" target="_blank" rel="noopener">Directions</a>
+        <button id="sheetMapBtn" class="btn btn-secondary">Show on Map</button>
+      </div>
+      <div class="sheet-actions">
+        <button id="sheetCopyBtn" class="btn btn-secondary">Copy Coords</button>
+        <a id="sheetMtBtn" class="btn btn-secondary" href="#" target="_blank" rel="noopener">MarineTraffic</a>
+      </div>
+
+      <div class="note-section">
+        <label for="sheetNoteInput">Shared Crew Maintenance Note</label>
+        <div class="note-row">
+          <input id="sheetNoteInput" type="text" placeholder="e.g., Starboard generator service due..." />
+          <button id="sheetSaveNoteBtn" class="btn btn-primary">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="/app.js"></script>
+</body>
+</html>
