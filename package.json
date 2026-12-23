@@ -1,0 +1,12 @@
+{
+  "name": "gh-towing-relay",
+  "version": "1.0.0",
+  "description": "24/7 AIS relay server for G&H Towing Android Fleet Tracker",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

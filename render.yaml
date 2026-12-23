@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: gh-towing-relay
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: OPENWATERS_API_KEY
+        sync: false
+      - key: PORT
+        value: 3000
