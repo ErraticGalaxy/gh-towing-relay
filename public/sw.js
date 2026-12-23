@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gh-tracker-v1';
+const CACHE_NAME = 'gh-tracker-v2';
 const ASSETS = ['/', '/styles.css', '/app.js', '/manifest.json', '/gh-logo.png'];
 
 self.addEventListener('install', (e) => {

@@ -55,8 +55,9 @@
   const map = L.map('map', { zoomControl: false }).setView([initPort[0], initPort[1]], initPort[2]);
 
   const tileLayers = {
-    dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 19 }),
-    light: L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 19 }),
+    darkBase: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 }),
+    darkLabels: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 }),
+    light: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }),
     sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }),
     satLabels: L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }),
   };
@@ -70,8 +71,11 @@
     if (mapStyle === 'satellite') {
       activeBase = tileLayers.sat.addTo(map);
       activeLabels = tileLayers.satLabels.addTo(map);
+    } else if (prefs.theme === 'light') {
+      activeBase = tileLayers.light.addTo(map);
     } else {
-      activeBase = (prefs.theme === 'light' ? tileLayers.light : tileLayers.dark).addTo(map);
+      activeBase = tileLayers.darkBase.addTo(map);
+      activeLabels = tileLayers.darkLabels.addTo(map);
     }
     document.getElementById('toggleLayerBtn').textContent = mapStyle === 'satellite' ? 'Satellite' : 'Street';
   }
